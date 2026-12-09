@@ -17,6 +17,10 @@ defmodule PlausibleWeb.Api.ServiceKeyQueryTest do
   @staff_tenant "6f6e0995-6be4-4f29-baa6-10dd3010f867"
   @other_tenant "9d8c7b6a-5f4e-4d3c-8b2a-1f0e9d8c7b6a"
   @audience "analytics"
+  # An Organization's own id and alias, neither of them a tenant id
+  # (Loimi 0171045b: the tenant is the Organization's tenant_id attribute).
+  @org_id "0b1c2d3e-4f50-4a61-8b72-c3d4e5f60718"
+  @org_alias "acme"
 
   setup do
     original_prov = Application.get_env(:plausible, Plausible.Provisioning)
@@ -129,8 +133,11 @@ defmodule PlausibleWeb.Api.ServiceKeyQueryTest do
     token
   end
 
-  defp org_claims(org_id),
-    do: claims(%{"iss" => @org_issuer, "organization" => %{"acme" => %{"id" => org_id}}})
+  defp org_claims(tenant_id),
+    do: org_token(%{@org_alias => %{"id" => @org_id, "tenant_id" => [tenant_id]}})
+
+  defp org_token(organizations),
+    do: claims(%{"iss" => @org_issuer, "organization" => organizations})
 
   defp query(conn, site_id, user_token, key \\ @key) do
     conn = put_req_header(conn, "authorization", "Bearer " <> key)
@@ -228,11 +235,18 @@ defmodule PlausibleWeb.Api.ServiceKeyQueryTest do
         jwk,
         claims(%{
           "iss" => @org_issuer,
-          "organization" => %{"a" => %{"id" => @staff_tenant}, "b" => %{"id" => @other_tenant}}
+          "organization" => %{
+            "a" => %{"id" => @org_id, "tenant_id" => [@staff_tenant]},
+            "b" => %{"id" => @org_id, "tenant_id" => [@other_tenant]}
+          }
         })
       ),
       sign(jwk, org_claims(String.upcase(@other_tenant))),
-      sign(jwk, org_claims("not-a-uuid"))
+      sign(jwk, org_claims("not-a-uuid")),
+      # The Organization's id is never the tenant, even when it is one.
+      sign(jwk, org_token(%{@org_alias => %{"id" => @other_tenant}})),
+      # Nor is its alias.
+      sign(jwk, org_token(%{@other_tenant => %{"id" => @org_id}}))
     ]
 
     for token <- tokens do

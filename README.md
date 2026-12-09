@@ -278,7 +278,7 @@ The token's tenant comes from the configured issuer only:
 | Variable | Tenant of a token from that issuer |
 |---|---|
 | `TENANT_STAFF_TENANT_ID` (a UUID) | The staff issuer (`OIDC_ISSUER`): always this tenant. |
-| `TENANT_ORG_ISSUER` (+ optional `TENANT_ORG_INTERNAL_ISSUER_URL`, `TENANT_ORG_INTERNAL_ISSUER_ALLOW_HTTP`) | The single Organization the token names (`organization` claim with its `id`); none or several is refused. |
+| `TENANT_ORG_ISSUER` (+ optional `TENANT_ORG_INTERNAL_ISSUER_URL`, `TENANT_ORG_INTERNAL_ISSUER_ALLOW_HTTP`) | The `tenant_id` attribute of the single Organization the token names (`organization` claim, `{alias => {"tenant_id": [uuid], ...}}`; the realm's membership mapper must add Organization attributes). Never the Organization's `id` or alias (Loimi 0171045b). No Organization, several, or a missing or malformed `tenant_id` is refused. |
 
 With neither set, the key answers `403` to every request. Errors: no
 token `401`, an invalid token `401`, the issuer's keys unavailable `503`.

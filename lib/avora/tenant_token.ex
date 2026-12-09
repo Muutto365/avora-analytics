@@ -12,9 +12,12 @@ defmodule Avora.TenantToken do
 
     * the staff issuer (`OIDC_ISSUER`, the realm staff sign in with) maps
       every token to one fixed tenant, `TENANT_STAFF_TENANT_ID`;
-    * the tenant issuer (`TENANT_ORG_ISSUER`) maps a token to the single
-      Organization it names (claim `organization`, `{alias => %{"id" =>
-      uuid}}`); none, several or a malformed one is refused.
+    * the tenant issuer (`TENANT_ORG_ISSUER`) maps a token to the
+      `tenant_id` attribute of the single Organization it names (claim
+      `organization`, `{alias => %{"id" => org_uuid, "tenant_id" =>
+      [tenant_uuid]}}`). The Organization's `id` and its alias are never
+      the tenant (Ilari, Loimi 0171045b). No Organization, several, or a
+      missing or malformed `tenant_id` is refused.
 
   A token is accepted only when its signature, `iss`, `exp` and `nbf` are
   valid, its `aud` contains `TENANT_TOKEN_AUDIENCE`, it is an access token
@@ -160,6 +163,13 @@ defmodule Avora.TenantToken do
   @doc """
   The tenant a verified token's claims map to under `binding`
   (`%{mode: {:fixed, uuid}}` or `%{mode: :organization}`).
+
+  For `:organization` this is the platform's one tenant-from-token rule,
+  `avora_iam_client.tenant_from_organization_claim` in Muutto365/avora
+  (packages/iam-client, avora#48), implemented here because this fork
+  cannot take a Python package. Keep the two in step: the same claim
+  shape, the same refusals, no fallback to the alias or the `id`.
+  Keycloak sends every Organization attribute as a list of strings.
   """
   @spec tenant_from_claims(map(), map()) :: {:ok, String.t()} | {:error, :invalid_token}
   def tenant_from_claims(%{mode: {:fixed, tenant_id}}, _claims), do: {:ok, tenant_id}
@@ -168,11 +178,8 @@ defmodule Avora.TenantToken do
     case claims["organization"] do
       %{} = orgs when map_size(orgs) == 1 ->
         case Map.values(orgs) do
-          [%{"id" => id}] when is_binary(id) ->
-            if Regex.match?(@uuid, id), do: {:ok, id}, else: refused("organization id")
-
-          _ ->
-            refused("organization without id")
+          [%{} = entry] -> tenant_from_attribute(entry)
+          _ -> refused("organization entry malformed")
         end
 
       %{} = orgs when map_size(orgs) > 1 ->
@@ -180,6 +187,27 @@ defmodule Avora.TenantToken do
 
       _ ->
         refused("no organization")
+    end
+  end
+
+  defp tenant_from_attribute(entry) do
+    case Map.get(entry, "tenant_id") do
+      nil ->
+        refused("organization without tenant_id")
+
+      [tenant_id] when is_binary(tenant_id) ->
+        if Regex.match?(@uuid, tenant_id),
+          do: {:ok, tenant_id},
+          else: refused("organization tenant_id not a canonical UUID")
+
+      [_] ->
+        refused("organization tenant_id not a string")
+
+      values when is_list(values) ->
+        refused("organization tenant_id not exactly one value")
+
+      _ ->
+        refused("organization tenant_id not a list")
     end
   end
 
